@@ -1,0 +1,99 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: blackhole
+  m_Shader: {fileID: 4800000, guid: 2a659cbe8f32d534389a23373e2d89d2, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords:
+  - _QUALITY_PHOTOREALISM
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses:
+  - MOTIONVECTORS
+  m_LockedProperties: _CoronaHeight
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _AdSWarpFactor: 1.2
+    - _AmbientLightInfluence: 0
+    - _BeamingStrength: 4.5
+    - _BlackHoleScale: 1
+    - _CauchyBlueshift: 1
+    - _Contrast: 1.1
+    - _CoronaHeight: 2.2
+    - _CoronaIntensity: 0
+    - _DiskIntensity: 36.7
+    - _DiskOpacity: 8
+    - _DiskOuterRadius: 0.49
+    - _DiskThickness: 0.0056
+    - _DiskTilt: 11
+    - _DopplerColorShift: 1.13
+    - _DustAbsorption: 2.27
+    - _EnableInternalTonemap: 0
+    - _EnvFallbackIntensity: 0
+    - _FilmicExposure: 0.225
+    - _FiveDFourDPerspective: 2.4
+    - _FiveDTidalStretch: 1.8
+    - _HorizonBlackoutEnd: 0.85
+    - _HorizonBlackoutStart: 2.2
+    - _HorizonRedshiftStrength: 1
+    - _InnerGlowBoost: 0.54
+    - _LensingStrength: 1.11
+    - _MaxSteps: 252
+    - _MinTempKelvin: 2423
+    - _OpticalGlare: 0
+    - _OpticalGlareSpread: 2.8
+    - _OrbitSpeed: 10
+    - _PeakTempKelvin: 3900
+    - _PhotonRingBoost: 1.15
+    - _Quality: 4
+    - _RimLightIntensity: 0
+    - _RimLightWidth: 12
+    - _Saturation: 1.15
+    - _SceneLensingIntensity: 1
+    - _SceneLightInfluence: 0
+    - _SchwarzschildRadius: 0.047
+    - _ScreenTidalStretch: 1.25
+    - _ShadowSoftness: 1.45
+    - _Spin: 0.28
+    - _StarfieldIntensity: 0
+    - _StepSize: 0.01
+    - _TesseractIntensity: 1.8
+    - _TesseractScale: 6
+    - _TesseractTriggerRadius: 0.05
+    - _TurbulenceScale: 2.19
+    m_Colors:
+    - _CoronaTint: {r: 1, g: 1, b: 1, a: 1}
+    - _DiskTint: {r: 1, g: 1, b: 1, a: 1}
+    - _OpticalGlareTint: {r: 1, g: 1, b: 1, a: 1}
+    - _RimLightColor: {r: 1, g: 0.78, b: 0.48, a: 1}
+    - _TesseractColorA: {r: 1, g: 0.72, b: 0.31999996, a: 1}
+    - _TesseractColorB: {r: 0.31999996, g: 0.76, b: 1, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1
+--- !u!114 &6621335379066712605
+MonoBehaviour:
+  m_ObjectHideFlags: 11
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0353a89b1f911e48b9e16bdc9f2e058, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Editor::UnityEditor.Rendering.Universal.AssetVersion
+  version: 10

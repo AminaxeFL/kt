@@ -1,0 +1,54 @@
+{
+  "material": "marineArmor_mesh",
+  "generator": "Blender 5.3.0 / Mat-Baker",
+  "resolution": 4096,
+  "format": "PNG",
+  "bit_depth": 8,
+  "normal_convention": "OpenGL",
+  "maps": {
+    "basecolor": "marineArmor_mesh_Albedo.png",
+    "normal": "marineArmor_mesh_Normal.png",
+    "opacity": "marineArmor_mesh_Opacity.png"
+  },
+  "packed": {
+    "type": "Unity Metallic-Smoothness",
+    "file": "marineArmor_mesh_MetallicSmoothness.png",
+    "channels": "R:Metal  G:Metal  B:Metal  A:Smooth"
+  },
+  "uv_map": "UVMap",
+  "materials": [
+    {
+      "name": "marineArmor_mesh_PBR",
+      "emission_strength": 0.0,
+      "ior": 1.5
+    },
+    {
+      "name": "Piece",
+      "emission_strength": 1.0,
+      "ior": 1.4500000476837158
+    },
+    {
+      "name": "Glass",
+      "emission_strength": 0.0,
+      "ior": 1.4500000476837158
+    },
+    {
+      "name": "LED",
+      "emission_strength": 0.0,
+      "ior": 1.4500000476837158
+    },
+    {
+      "name": "Helmet",
+      "emission_strength": 1.0,
+      "ior": 1.4500000476837158
+    },
+    {
+      "name": "Mask",
+      "emission_strength": 0.0,
+      "ior": 1.4500000476837158
+    },
+    {
+      "name": "BlackOcclusion"
+    }
+  ]
+}
