@@ -25,8 +25,10 @@ MonoBehaviour:
     probeSamplingDebugTexture: {fileID: 2800000, guid: 24ec0e140fb444a44ab96ee80844e18e, type: 3}
     probeVolumeBlendStatesCS: {fileID: 7200000, guid: b9a23f869c4fd45f19c5ada54dd82176, type: 3}
   m_RendererFeatures:
-  - {fileID: 7833122117494664109}
-  m_RendererFeatureMap: ad6b866f10d7b46c
+  - {fileID: 8654448170852146445}
+  - {fileID: 5058370250399338736}
+  - {fileID: 7102472833071965664}
+  m_RendererFeatureMap: e0e51d42690d9162
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
   m_AssetVersion: 3
@@ -55,7 +57,7 @@ MonoBehaviour:
   m_AccurateGbufferNormals: 0
   m_IntermediateTextureMode: 0
   m_TileOnlyMode: 0
---- !u!114 &7833122117494664109
+--- !u!114 &5058370250399338736
 MonoBehaviour:
   m_ObjectHideFlags: 1
   m_CorrespondingSourceObject: {fileID: 0}
@@ -64,20 +66,79 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f62c9c65cf3354c93be831c8bc075510, type: 3}
-  m_Name: ScreenSpaceAmbientOcclusion
-  m_EditorClassIdentifier: 
+  m_Script: {fileID: 11500000, guid: 69ca9a4eb4cba884da562ed2f2fc5988, type: 3}
+  m_Name: CinematicCameraFeature
+  m_EditorClassIdentifier: Assembly-CSharp::CinematicCamera.CinematicCameraFeature
   m_Active: 1
-  m_Settings:
-    AOMethod: 0
-    Downsample: 0
-    AfterOpaque: 0
-    Source: 1
-    NormalSamples: 1
-    Intensity: 0.4
-    DirectLightingStrength: 0.25
-    Radius: 0.3
-    Samples: 1
-    BlurQuality: 0
-    Falloff: 100
-    SampleCount: -1
+--- !u!114 &7102472833071965664
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 751056591927f9f45bdbe2de173a3545, type: 3}
+  m_Name: RTXShadowsFeature
+  m_EditorClassIdentifier: Assembly-CSharp::RTXShadowsFeature
+  m_Active: 1
+  settings:
+    enableCyclesPathTracer: 1
+    cyclesRayTracer: {fileID: 4807578003741378534, guid: d046f4ffc524e0740a3526e2a7a16969, type: 3}
+    dlssCompute: {fileID: 7200000, guid: 45424cc923dff344cb299e938fa4f9d7, type: 3}
+    renderScale: 1
+    samplesPerPixel: 1
+    noiseThreshold: 0
+    lightThreshold: 0
+    minThroughput: 0
+    indirectClamp: 12
+    causticsCutoff: 0
+    detailMaxDistance: 100000
+    blackHoleTransmittanceThreshold: 0.0001
+    maxBounces: 12
+    bounceIntensity: 2
+    maxLuminance: 64
+    enableDenoiser: 1
+    denoisePasses: 32
+    normalWeight: 64
+    depthWeight: 2
+    albedoWeight: 16
+    lumaWeight: 0.25
+    temporalBlend: 0.1
+    sharpness: 0.65
+    rayBias: 0
+    directionalRadius: 0.02
+    pointLightRadius: 0.3
+    rayTracingLayers:
+      serializedVersion: 2
+      m_Bits: 4294967295
+    enableBlackHoleLight: 1
+    blackHoleLightIntensity: 200000000
+    blackHoleFallbackColor: {r: 1, g: 0.77979183, b: 0.60691816, a: 1}
+    rtxShadowsCompute: {fileID: 7200000, guid: 4f32db0306dd917419853f314404a1ae, type: 3}
+    samples: 64
+    blurSmoothness: 1.4
+    enableBounce: 1
+    bounceSamples: 32
+    bounceMaxDistance: 32
+    debugView: 0
+--- !u!114 &8654448170852146445
+MonoBehaviour:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 50cf881a6b6b3af43982d9aadc8f4bfb, type: 3}
+  m_Name: BlackHoleGravityFeature
+  m_EditorClassIdentifier: Assembly-CSharp::BlackHolePhysics.BlackHoleGravityFeature
+  m_Active: 1
+  additionalNoCurveLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  additionalNoStretchLayers:
+    serializedVersion: 2
+    m_Bits: 0

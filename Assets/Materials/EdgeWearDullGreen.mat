@@ -1,0 +1,62 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: EdgeWearDullGreen
+  m_Shader: {fileID: 4800000, guid: 007ce113c3c9c914daafffa2b7433fb3, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _BaseMetallic: 0.05
+    - _BrushedMetalStrength: 1
+    - _BumpScale: 150
+    - _BumpStrength: 0.05
+    - _ChipBreakupScale: 5000
+    - _CoatOrangePeel: 1
+    - _CreviceGamma: 5
+    - _CreviceStrength: 0.65
+    - _EdgeWearSharpness: 1.24
+    - _EdgeWearStrength: 4.41
+    - _EdgeWearThreshold: 0.586
+    - _GrungeFactor: 0.9
+    - _GrungeScale: 1.5
+    - _MetalRoughness: 0.28
+    - _MicroScratchDensity: 1
+    - _PaintRoughness: 0.78
+    - _PaintThickness: 2.47
+    - _RoughnessMax: 0.82
+    - _RoughnessMin: 0.32
+    - _ScratchDepth: 0.01
+    - _ScratchInfluence: 0.45
+    - _ScratchScale: 150
+    - _SmudgeRoughnessDelta: 0.22
+    - _SmudgeScale: 2.5
+    - _TriplanarBlend: 0.5
+    - _WearMetallic: 0.64
+    m_Colors:
+    - _CreviceColor: {r: 0.04, g: 0.049999982, b: 0.04, a: 1}
+    - _DirtColor: {r: 0, g: 0, b: 0, a: 1}
+    - _GrungeColor: {r: 0.13999996, g: 0.16999996, b: 0.12999997, a: 1}
+    - _PaintColor: {r: 1, g: 1, b: 1, a: 1}
+    - _PrimerColor: {r: 0.66666657, g: 0.66666657, b: 0.66666657, a: 1}
+    - _WearColor: {r: 0.9685534, g: 0.9685534, b: 0.9685534, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

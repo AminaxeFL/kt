@@ -1,0 +1,58 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: RealisticBlackHole
+  m_Shader: {fileID: 4800000, guid: 2a659cbe8f32d534389a23373e2d89d2, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _BeamingStrength: 3.2
+    - _BlackHoleScale: 1
+    - _CoronaIntensity: 0.06
+    - _DiskInnerMult: 3
+    - _DiskIntensity: 6
+    - _DiskOpacity: 2.6
+    - _DiskOuterRadius: 0.43
+    - _DiskThickness: 0.0055
+    - _DiskTilt: 12
+    - _EnvFallbackIntensity: 1
+    - _FilmicExposure: 1.05
+    - _LensingChromatic: 0
+    - _LensingStrength: 1.25
+    - _MaxSteps: 240
+    - _OpticalGlare: 0.22
+    - _OrbitSpeed: 1.2
+    - _PhotonRingBoost: 1.4
+    - _PhotonRingSharpness: 95
+    - _SchwarzschildRadius: 0.068
+    - _Spin: 0.25
+    - _StarBrightness: 1.8
+    - _StarDensity: 1.4
+    - _StepSize: 0.0075
+    - _TesseractIntensity: 1.8
+    - _TesseractScale: 6
+    - _TesseractTriggerRadius: 0.22
+    m_Colors:
+    - _TesseractColorA: {r: 1, g: 0.72, b: 0.31999996, a: 1}
+    - _TesseractColorB: {r: 0.31999996, g: 0.76, b: 1, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

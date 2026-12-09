@@ -6,7 +6,10 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/lightMap.unity
-    guid: 2dbb7854aea36814e8980e4a24b86237
+    path: "Assets/\u041A\u0422\u0428\u041A\u0418_\u0412\u0421\u0415/\u041A\u043E\u0440\u0443\u0442\u0438\u043D\u044B\u041A\u0422/Scenes/MainMenu.unity"
+    guid: 6b145806c996d0b4eba933d4ed8475f3
+  - enabled: 1
+    path: "Assets/\u041A\u0422\u0428\u041A\u0418_\u0412\u0421\u0415/\u041A\u043E\u0440\u0443\u0442\u0438\u043D\u044B\u041A\u0422/Scenes/Gameplay.unity"
+    guid: 3a774084456034b4fbf89639b3a27c02
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

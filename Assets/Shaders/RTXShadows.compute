@@ -1,0 +1,475 @@
+#pragma kernel CSMain
+#pragma kernel CSFilterH
+#pragma kernel CSFilterV
+#pragma require inlineraytracing
+
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+#include "UnityRayQuery.cginc"
+
+RaytracingAccelerationStructure _RTAS;
+
+Texture2D<float>    _CameraDepthTexture;
+Texture2D<float4>   _CameraNormalsTexture;
+
+Texture2D<float4>   _RTXShadowInput;
+Texture2D<float4>   _RTXPointShadowInput;
+Texture2D<float4>   _RTXBounceInput;
+
+RWTexture2D<float4> _RTXShadowMask;
+RWTexture2D<float4> _RTXPointShadowMask;
+RWTexture2D<float4> _RTXBounceMask;
+
+float4x4 _InvViewProj;
+float3   _CameraWorldPos;
+float2   _ScreenRes;
+float2   _NearFarClip;
+float    _RayBias;
+float    _UvFlipY;
+int      _Samples;
+float    _BlurStrength;
+
+int    _HasDirLight;
+float3 _DirLightDir;
+float3 _DirLightColor;
+float  _DirLightRadius;
+
+int    _PointLightCount;
+float4 _PointLights[4];
+float4 _PointLightColors[4];
+float  _PointLightRadius;
+
+int    _EnableBounce;
+int    _BounceSamples;
+int    _BounceDepth;
+float  _BounceIntensity;
+float  _BounceMaxDist;
+
+float InterleavedGradientNoise(float2 pixelPos)
+{
+    float3 magic = float3(0.06711056, 0.00583715, 52.9829189);
+    return frac(magic.z * frac(dot(pixelPos, magic.xy)));
+}
+
+void BuildBasis(float3 n, out float3 t, out float3 b)
+{
+    float3 up = abs(n.y) < 0.999 ? float3(0, 1, 0) : float3(1, 0, 0);
+    t = normalize(cross(up, n));
+    b = cross(n, t);
+}
+
+float2 VogelDiskSample(int sampleIndex, int sampleCount, float phiOffset)
+{
+    float r = sqrt((sampleIndex + 0.5) / (float)sampleCount);
+    float theta = sampleIndex * 2.39996323 + phiOffset;
+    return float2(cos(theta), sin(theta)) * r;
+}
+
+float3 SampleCosineHemisphere(float3 n, int sampleIndex, int sampleCount, float phiOffset)
+{
+    float2 d = VogelDiskSample(sampleIndex, sampleCount, phiOffset);
+    float z = sqrt(max(0.0, 1.0 - dot(d, d)));
+    float3 t, b;
+    BuildBasis(n, t, b);
+    return normalize(t * d.x + b * d.y + n * z);
+}
+
+bool TraceShadowRay(float3 origin, float3 dir, float maxDist, out float hitDist)
+{
+    const uint rayFlags = RAY_FLAG_FORCE_OPAQUE
+                        | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH
+                        | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES;
+
+    UnityRayQuery<rayFlags> query;
+
+    RayDesc ray;
+    ray.Origin    = origin;
+    ray.Direction = dir;
+    ray.TMin      = 0.001;
+    ray.TMax      = maxDist;
+
+    query.TraceRayInline(_RTAS, rayFlags, 0xFF, ray);
+    query.Proceed();
+
+    if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
+    {
+        hitDist = query.CommittedRayT();
+        return true;
+    }
+
+    hitDist = 0.0;
+    return false;
+}
+
+bool TraceBounceRay(float3 origin, float3 dir, float maxDist, out float hitDist)
+{
+    const uint rayFlags = RAY_FLAG_FORCE_OPAQUE
+                        | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES;
+
+    UnityRayQuery<rayFlags> query;
+
+    RayDesc ray;
+    ray.Origin    = origin;
+    ray.Direction = dir;
+    ray.TMin      = 0.005;
+    ray.TMax      = maxDist;
+
+    query.TraceRayInline(_RTAS, rayFlags, 0xFF, ray);
+    query.Proceed();
+
+    if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
+    {
+        hitDist = query.CommittedRayT();
+        return true;
+    }
+
+    hitDist = maxDist;
+    return false;
+}
+
+float3 EvaluateHitDirectLight(float3 hitPos)
+{
+    float3 rad = float3(0.0, 0.0, 0.0);
+    float dummyT;
+
+    if (_HasDirLight == 1)
+    {
+        if (!TraceShadowRay(hitPos, _DirLightDir, 10000.0, dummyT))
+        {
+            rad += _DirLightColor * 0.35;
+        }
+    }
+
+    for (int p = 0; p < 4; p++)
+    {
+        if (p >= _PointLightCount)
+            break;
+
+        float3 pPos = _PointLights[p].xyz;
+        float pRange = _PointLights[p].w;
+        float3 toLight = pPos - hitPos;
+        float dist = length(toLight);
+
+        if (dist < pRange && dist > 0.001)
+        {
+            float3 dir = toLight / dist;
+            if (!TraceShadowRay(hitPos, dir, max(0.0, dist - 0.02), dummyT))
+            {
+                float ratio = dist / max(pRange, 0.001);
+                float atten = saturate(1.0 - ratio * ratio);
+                atten = (atten * atten) / max(dist * dist, 1.0);
+                rad += _PointLightColors[p].rgb * atten * 0.5;
+            }
+        }
+    }
+
+    return rad;
+}
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_ScreenRes.x || id.y >= (uint)_ScreenRes.y)
+        return;
+
+    float rawDepth = _CameraDepthTexture.Load(int3(id.xy, 0));
+
+#if UNITY_REVERSED_Z
+    if (rawDepth <= 0.00001)
+#else
+    if (rawDepth >= 0.99999)
+#endif
+    {
+        _RTXShadowMask[id.xy] = float4(1.0, 1.0, 0.0, 0.0);
+        _RTXPointShadowMask[id.xy] = float4(1.0, 1.0, 1.0, 1.0);
+        _RTXBounceMask[id.xy] = float4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
+
+    float2 uv = (id.xy + 0.5) / _ScreenRes;
+    float ndcY = (_UvFlipY > 0.5) ? (1.0 - uv.y * 2.0) : (uv.y * 2.0 - 1.0);
+    float4 clipPos = float4(uv.x * 2.0 - 1.0, ndcY, rawDepth, 1.0);
+    float4 worldH  = mul(_InvViewProj, clipPos);
+    float3 worldPos = worldH.xyz / worldH.w;
+
+    float3 normalWS = normalize(_CameraNormalsTexture.Load(int3(id.xy, 0)).xyz);
+    float camDist = length(worldPos - _CameraWorldPos);
+    float3 origin = worldPos + normalWS * _RayBias;
+
+    int sampleCount = max(1, _Samples);
+    float ignPhi = InterleavedGradientNoise(float2(id.xy)) * 6.2831853;
+
+    float dirShadow = 1.0;
+    float dirPenumbra = 0.0;
+    if (_HasDirLight == 1)
+    {
+        if (dot(normalWS, _DirLightDir) <= 0.0)
+        {
+            dirShadow = 0.0;
+        }
+        else
+        {
+            float3 t, b;
+            BuildBasis(_DirLightDir, t, b);
+
+            float lit = 0.0;
+            float avgHitDist = 0.0;
+            int hitCount = 0;
+
+            for (int i = 0; i < sampleCount; i++)
+            {
+                float3 rayDir = _DirLightDir;
+                if (_DirLightRadius > 0.0)
+                {
+                    float2 d = VogelDiskSample(i, sampleCount, ignPhi) * _DirLightRadius;
+                    rayDir = normalize(_DirLightDir + t * d.x + b * d.y);
+                }
+
+                float hitT;
+                if (TraceShadowRay(origin, rayDir, 10000.0, hitT))
+                {
+                    avgHitDist += hitT;
+                    hitCount++;
+                }
+                else
+                {
+                    lit += 1.0;
+                }
+            }
+
+            dirShadow = lit / sampleCount;
+            if (hitCount > 0 && _DirLightRadius > 0.0)
+            {
+                float meanHit = avgHitDist / hitCount;
+                dirPenumbra = saturate((meanHit * _DirLightRadius) / max(camDist * 0.04, 0.05));
+            }
+        }
+    }
+
+    float pointShadows[4] = { 1.0, 1.0, 1.0, 1.0 };
+    float maxPointPenumbra = 0.0;
+
+    for (int p = 0; p < 4; p++)
+    {
+        if (p >= _PointLightCount)
+            break;
+
+        float3 pPos = _PointLights[p].xyz;
+        float pRange = _PointLights[p].w;
+
+        float3 toLight = pPos - worldPos;
+        float dist = length(toLight);
+
+        if (dist >= pRange || dot(normalWS, toLight) <= 0.0)
+        {
+            pointShadows[p] = 0.0;
+            continue;
+        }
+
+        float3 baseDir = toLight / max(dist, 1e-4);
+        float3 t, b;
+        BuildBasis(baseDir, t, b);
+
+        float lit = 0.0;
+        float avgHitDist = 0.0;
+        int hitCount = 0;
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float3 target = pPos;
+            if (_PointLightRadius > 0.0)
+            {
+                float2 d = VogelDiskSample(i, sampleCount, ignPhi + 1.57 * (p + 1)) * _PointLightRadius;
+                target += t * d.x + b * d.y;
+            }
+
+            float3 vec = target - origin;
+            float rayDist = length(vec);
+            float3 rayDir = vec / max(rayDist, 0.0001);
+
+            float hitT;
+            if (TraceShadowRay(origin, rayDir, max(0.0, rayDist - 0.01), hitT))
+            {
+                avgHitDist += hitT;
+                hitCount++;
+            }
+            else
+            {
+                lit += 1.0;
+            }
+        }
+
+        pointShadows[p] = lit / sampleCount;
+        if (hitCount > 0 && _PointLightRadius > 0.0)
+        {
+            float meanHit = avgHitDist / hitCount;
+            float occluderRatio = meanHit / max(dist - meanHit, 0.05);
+            float pen = saturate((occluderRatio * _PointLightRadius) / max(camDist * 0.04, 0.05));
+            maxPointPenumbra = max(maxPointPenumbra, pen);
+        }
+    }
+
+    float3 bounceAccum = float3(0.0, 0.0, 0.0);
+    if (_EnableBounce == 1 && _BounceIntensity > 0.0001)
+    {
+        int bCount = max(1, _BounceSamples);
+        int maxDepth = clamp(_BounceDepth, 1, 8);
+
+        for (int b = 0; b < bCount; b++)
+        {
+            float3 rayOrigin = origin;
+            float3 rayDir = SampleCosineHemisphere(normalWS, b, bCount, ignPhi + 2.094395);
+            float3 throughput = float3(1.0, 1.0, 1.0);
+            float3 pathRadiance = float3(0.0, 0.0, 0.0);
+
+            for (int depth = 0; depth < maxDepth; depth++)
+            {
+                float hitT;
+                if (!TraceBounceRay(rayOrigin, rayDir, _BounceMaxDist, hitT))
+                    break;
+
+                float3 hitPos = rayOrigin + rayDir * hitT - rayDir * 0.005;
+                float3 directHit = EvaluateHitDirectLight(hitPos);
+                float distAtten = 1.0 / (1.0 + hitT * hitT * 0.12);
+
+                pathRadiance += throughput * directHit * distAtten;
+                throughput *= 0.55;
+
+                if (max(throughput.r, max(throughput.g, throughput.b)) < 0.01)
+                    break;
+
+                rayOrigin = hitPos;
+                rayDir = SampleCosineHemisphere(-rayDir, depth * bCount + b, maxDepth * bCount, ignPhi + (depth + 1) * 1.6180339);
+            }
+
+            bounceAccum += pathRadiance;
+        }
+        bounceAccum = (bounceAccum / bCount) * _BounceIntensity;
+    }
+
+    _RTXShadowMask[id.xy] = float4(dirShadow, pointShadows[0], dirPenumbra, maxPointPenumbra);
+    _RTXPointShadowMask[id.xy] = float4(pointShadows[0], pointShadows[1], pointShadows[2], pointShadows[3]);
+    _RTXBounceMask[id.xy] = float4(bounceAccum, 1.0);
+}
+
+float RawDepthToEyeZ(float rawDepth)
+{
+    float n = max(_NearFarClip.x, 0.001);
+    float f = max(_NearFarClip.y, n + 0.1);
+#if UNITY_REVERSED_Z
+    return (n * f) / (n + rawDepth * (f - n));
+#else
+    return (n * f) / (f - rawDepth * (f - n));
+#endif
+}
+
+void BilateralFilter1D(uint2 coord, int2 axisDir, out float4 outMain, out float4 outPoints, out float4 outBounce)
+{
+    int2 maxCoord = int2(_ScreenRes.xy) - 1;
+    float4 centerMain = _RTXShadowInput.Load(int3(coord, 0));
+    float4 centerPts = _RTXPointShadowInput.Load(int3(coord, 0));
+    float4 centerBounce = _RTXBounceInput.Load(int3(coord, 0));
+    float centerDepth = _CameraDepthTexture.Load(int3(coord, 0));
+
+#if UNITY_REVERSED_Z
+    if (centerDepth <= 0.00001)
+#else
+    if (centerDepth >= 0.99999)
+#endif
+    {
+        outMain = centerMain;
+        outPoints = centerPts;
+        outBounce = centerBounce;
+        return;
+    }
+
+    float3 rawCenterN = _CameraNormalsTexture.Load(int3(coord, 0)).xyz;
+    float3 centerNormal = (dot(rawCenterN, rawCenterN) > 1e-5) ? normalize(rawCenterN) : float3(0, 1, 0);
+    float centerEyeZ = RawDepthToEyeZ(centerDepth);
+
+    float maxRadius = max(_DirLightRadius * 120.0, _PointLightRadius * 24.0) * _BlurStrength;
+    float penumbra = max(centerMain.z, centerMain.w);
+    float shadowPixelRadius = clamp(maxRadius * lerp(0.35, 1.0, penumbra), 0.0, 14.0);
+    float bouncePixelRadius = (_EnableBounce == 1) ? clamp(8.0 * _BlurStrength, 0.0, 14.0) : 0.0;
+
+    float activeRadius = max(shadowPixelRadius, bouncePixelRadius);
+    if (activeRadius < 0.35)
+    {
+        outMain = centerMain;
+        outPoints = centerPts;
+        outBounce = centerBounce;
+        return;
+    }
+
+    float stepScale = clamp(activeRadius / 4.0, 0.5, 1.5);
+    float4 sumMain = centerMain;
+    float4 sumPts = centerPts;
+    float4 sumBounce = centerBounce;
+    float weightSum = 1.0;
+
+    [unroll]
+    for (int i = -4; i <= 4; i++)
+    {
+        if (i == 0) continue;
+
+        int2 sampleCoord = clamp(int2(coord) + axisDir * (int)round(i * stepScale), int2(0, 0), maxCoord);
+        float sDepth = _CameraDepthTexture.Load(int3(sampleCoord, 0));
+#if UNITY_REVERSED_Z
+        if (sDepth <= 0.00001) continue;
+#else
+        if (sDepth >= 0.99999) continue;
+#endif
+
+        float3 rawSN = _CameraNormalsTexture.Load(int3(sampleCoord, 0)).xyz;
+        if (dot(rawSN, rawSN) < 1e-5) continue;
+        float3 sNormal = normalize(rawSN);
+
+        float sEyeZ = RawDepthToEyeZ(sDepth);
+        float eyeDiff = abs(sEyeZ - centerEyeZ) / max(centerEyeZ * 0.01, 0.02);
+        if (eyeDiff > 2.5) continue;
+
+        float4 sMain = _RTXShadowInput.Load(int3(sampleCoord, 0));
+        float4 sPts = _RTXPointShadowInput.Load(int3(sampleCoord, 0));
+        float4 sBounce = _RTXBounceInput.Load(int3(sampleCoord, 0));
+
+        float spatialW = exp(-(i * i) / 9.0);
+        float depthW = exp(-eyeDiff * eyeDiff * 4.0);
+        float normalW = pow(saturate(dot(centerNormal, sNormal)), 24.0);
+
+        float w = spatialW * depthW * normalW;
+        sumMain += sMain * w;
+        sumPts += sPts * w;
+        sumBounce += sBounce * w;
+        weightSum += w;
+    }
+
+    float invW = 1.0 / max(weightSum, 1e-4);
+    outMain = (shadowPixelRadius >= 0.35) ? (sumMain * invW) : centerMain;
+    outPoints = (shadowPixelRadius >= 0.35) ? (sumPts * invW) : centerPts;
+    outBounce = (bouncePixelRadius >= 0.35) ? (sumBounce * invW) : centerBounce;
+}
+
+[numthreads(8, 8, 1)]
+void CSFilterH(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_ScreenRes.x || id.y >= (uint)_ScreenRes.y)
+        return;
+
+    float4 m, p, b;
+    BilateralFilter1D(id.xy, int2(1, 0), m, p, b);
+    _RTXShadowMask[id.xy] = m;
+    _RTXPointShadowMask[id.xy] = p;
+    _RTXBounceMask[id.xy] = b;
+}
+
+[numthreads(8, 8, 1)]
+void CSFilterV(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= (uint)_ScreenRes.x || id.y >= (uint)_ScreenRes.y)
+        return;
+
+    float4 m, p, b;
+    BilateralFilter1D(id.xy, int2(0, 1), m, p, b);
+    _RTXShadowMask[id.xy] = m;
+    _RTXPointShadowMask[id.xy] = p;
+    _RTXBounceMask[id.xy] = b;
+}

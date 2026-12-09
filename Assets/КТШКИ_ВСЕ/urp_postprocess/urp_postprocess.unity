@@ -152,7 +152,7 @@ MonoBehaviour:
   priority: 0
   blendDistance: 0
   weight: 1
-  sharedProfile: {fileID: 11400000, guid: 07d70912a627afb449b8ac3f8eb9f467, type: 2}
+  sharedProfile: {fileID: 11400000, guid: f60069fa286020c4594227bcebcaabd8, type: 2}
 --- !u!4 &61156965
 Transform:
   m_ObjectHideFlags: 0
@@ -250,7 +250,7 @@ MonoBehaviour:
   priority: 0
   blendDistance: 0
   weight: 1
-  sharedProfile: {fileID: 11400000, guid: adff728e6f3eec449817ee53887194ff, type: 2}
+  sharedProfile: {fileID: 11400000, guid: ac57229736827e548ae4d8e67f1d2424, type: 2}
 --- !u!4 &487408438
 Transform:
   m_ObjectHideFlags: 0

@@ -1,0 +1,117 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &-2322236828255413080
+MonoBehaviour:
+  m_ObjectHideFlags: 11
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d0353a89b1f911e48b9e16bdc9f2e058, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Editor::UnityEditor.Rendering.Universal.AssetVersion
+  version: 10
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: earth
+  m_Shader: {fileID: 4800000, guid: 5089dfa5ce75a4f479833aebb6b6ac8e, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses:
+  - MOTIONVECTORS
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs: []
+    m_Ints: []
+    m_Floats:
+    - _AtmoIntensity: 3.23
+    - _AtmoPower: 10
+    - _BaseMetallic: 0.14
+    - _BumpScale: 150
+    - _BumpStrength: 0.005
+    - _CityDensity: 1
+    - _CityLightIntensity: 0
+    - _CloudCoverage: 0.47
+    - _CloudScale: 15.39
+    - _CloudShadowStrength: 1
+    - _CloudSpeed: 0.0001
+    - _ContinentScale: 2.4
+    - _CrackDepth: 0.55
+    - _CrackScale: 2.5
+    - _CreviceGamma: 4.5
+    - _CreviceStrength: 0.7
+    - _EdgeWearSharpness: 0.025
+    - _EdgeWearStrength: 1.9
+    - _EdgeWearThreshold: 0.56
+    - _GrungeFactor: 0.3
+    - _GrungeScale: 31.3
+    - _IceSmoothness: 0.45
+    - _LandSmoothness: 0.15
+    - _MacroScale: 0.6
+    - _MetalRoughness: 0.28
+    - _MicroGrainScale: 45
+    - _MossAmount: 0.28
+    - _MossRoughness: 0.94
+    - _MountainScale: 9
+    - _OcclusionStrength: 0.8
+    - _OceanSmoothness: 0.88
+    - _PaintRoughness: 0.34
+    - _PaintThickness: 0.045
+    - _ParallaxDepth: 0.04
+    - _RockAmount: 0.42
+    - _RockRoughness: 0.68
+    - _RockScale: 5
+    - _RockSharpness: 0.12
+    - _RotationOffset: 0
+    - _ScratchDepth: 0.039
+    - _ScratchInfluence: 0.5
+    - _ScratchScale: 0.29
+    - _SeaLevel: 0.48
+    - _SmudgeRoughnessDelta: 0.22
+    - _SmudgeScale: 60.66
+    - _SoilRoughness: 0.9
+    - _SoilScale: 3.5
+    - _TerrainBump: 0.08
+    - _TriplanarBlend: 0.5
+    - _WearMetallic: 1
+    - _WetRoughness: 0.07
+    - _Wetness: 0.35
+    m_Colors:
+    - _AtmoColor: {r: 0.17999998, g: 0.52, b: 1, a: 1}
+    - _BeachColor: {r: 0.58, g: 0.52, b: 0.37999994, a: 1}
+    - _CityLightColor: {r: 1, g: 0.68, b: 0.27999997, a: 1}
+    - _CloudColor: {r: 0.8805031, g: 0.8805031, b: 0.8805031, a: 1}
+    - _DampSoilColor: {r: 0.09999997, g: 0.079999976, b: 0.059999965, a: 1}
+    - _DeepOceanColor: {r: 0.012044592, g: 0.05334045, b: 0.18238991, a: 1}
+    - _DesertColor: {r: 0.52, g: 0.39999998, b: 0.23999995, a: 1}
+    - _DirtColor: {r: 0, g: 0, b: 0, a: 1}
+    - _DrySoilColor: {r: 0.23999995, g: 0.18999997, b: 0.13999996, a: 1}
+    - _DustColor: {r: 0.33999997, g: 0.28999996, b: 0.22999996, a: 1}
+    - _ForestColor: {r: 0.06999998, g: 0.18999997, b: 0.059999965, a: 1}
+    - _MossColor: {r: 0.12999997, g: 0.17999998, b: 0.079999976, a: 1}
+    - _MountainColor: {r: 0.23999995, g: 0.21999997, b: 0.19999996, a: 1}
+    - _PaintColor: {r: 1, g: 1, b: 1, a: 1}
+    - _PrimerColor: {r: 0.33962262, g: 0.33962262, b: 0.33962262, a: 1}
+    - _RockColorA: {r: 0.27999997, g: 0.26999995, b: 0.24999997, a: 1}
+    - _RockColorB: {r: 0.17999998, g: 0.18999997, b: 0.17999998, a: 1}
+    - _ShallowWaterColor: {r: 0.03, g: 0.21999997, b: 0.33999997, a: 1}
+    - _SnowColor: {r: 0.6981132, g: 0.6981132, b: 0.6981132, a: 1}
+    - _SunsetColor: {r: 1, g: 0.35999998, b: 0.079999976, a: 1}
+    - _WearColor: {r: 0.35220122, g: 0.35220122, b: 0.35220122, a: 1}
+  m_BuildTextureStacks: []
+  m_AllowLocking: 1

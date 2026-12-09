@@ -1,0 +1,670 @@
+#pragma max_recursion_depth 2
+
+#include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Common.hlsl"
+
+RaytracingAccelerationStructure _RTAS;
+RWTexture2D<float4> _RawRadianceTex;
+RWTexture2D<float4> _AlbedoTex;
+RWTexture2D<float4> _NormalDepthTex;
+
+float4x4 _InvViewProj;
+float3   _CameraWorldPos;
+float3   _CameraForward;
+float3   _CameraRight;
+float3   _CameraUp;
+float4   _CamParams;
+float2   _RenderRes;
+float2   _Jitter;
+float    _RayBias;
+float    _UvFlipY;
+
+int      _FrameIndex;
+int      _SamplesPerPixel;
+float    _NoiseThreshold;
+float    _LightThreshold;
+float    _MinThroughput;
+float    _IndirectClamp;
+float    _CausticsCutoff;
+int      _MaxBounces;
+float    _BounceIntensity;
+float    _MaxLuminance;
+int      _DebugView;
+
+int      _HasDirLight;
+float3   _DirLightDir;
+float3   _DirLightColor;
+float    _DirLightRadius;
+int      _DirLightMask;
+
+int      _PointLightCount;
+float4   _PointLights[4];
+float4   _PointLightColors[4];
+float    _PointLightRadius;
+int4     _PointLightMasks;
+
+int      _HasBlackHoleLight;
+float3   _BHPos;
+float3   _BHNormal;
+float4   _BHRadii;
+float3   _BHColor;
+
+int      _HasExplosionLight;
+float3   _ExpPos;
+float4   _ExpParams;
+float3   _ExpColor;
+
+struct RayPayload
+{
+    bool   hit;
+    float  hitT;
+    float3 worldPos;
+    float3 smoothPos;
+    float3 worldNormal;
+    float3 geoNormal;
+    float3 albedo;
+    float  metallic;
+    float  roughness;
+    float3 emission;
+    bool   occluded;
+    int    layer;
+};
+
+uint WangHash(inout uint seed)
+{
+    seed = (seed ^ 61u) ^ (seed >> 16u);
+    seed *= 9u;
+    seed = seed ^ (seed >> 4u);
+    seed *= 0x27d4eb2du;
+    seed = seed ^ (seed >> 15u);
+    return seed;
+}
+
+float Rand01(inout uint seed)
+{
+    return (float)(WangHash(seed) & 0x00FFFFFFu) / 16777216.0;
+}
+
+float2 R2Sample(uint idx, float2 shift)
+{
+    return frac(shift + float2(0.7548776662, 0.5698402910) * (float)(idx + 1u));
+}
+
+void BuildBasis(float3 n, out float3 t, out float3 b)
+{
+    float3 up = abs(n.y) < 0.999 ? float3(0, 1, 0) : float3(1, 0, 0);
+    t = normalize(cross(up, n));
+    b = cross(n, t);
+}
+
+float2 SampleDisk(float u1, float u2)
+{
+    float r = sqrt(u1);
+    float phi = 2.0 * PI * u2;
+    return float2(cos(phi), sin(phi)) * r;
+}
+
+float3 SampleCosineHemisphere(float3 n, float u1, float u2)
+{
+    float2 d = SampleDisk(u1, u2);
+    float z = sqrt(max(0.0, 1.0 - dot(d, d)));
+    float3 t, b;
+    BuildBasis(n, t, b);
+    return normalize(t * d.x + b * d.y + n * z);
+}
+
+float3 SampleGGXVNDF(float3 n, float3 v, float alpha, float u1, float u2)
+{
+    float3 t, b;
+    BuildBasis(n, t, b);
+    float3 vLocal = float3(dot(v, t), dot(v, b), max(dot(v, n), 1e-4));
+
+    float3 vH = normalize(float3(alpha * vLocal.x, alpha * vLocal.y, vLocal.z));
+    float lensq = vH.x * vH.x + vH.y * vH.y;
+    float3 T1 = (lensq > 1e-7) ? float3(-vH.y, vH.x, 0.0) * rsqrt(lensq) : float3(1.0, 0.0, 0.0);
+    float3 T2 = cross(vH, T1);
+
+    float r = sqrt(u1);
+    float phi = 2.0 * PI * u2;
+    float t1 = r * cos(phi);
+    float t2 = r * sin(phi);
+    float s = 0.5 * (1.0 + vH.z);
+    t2 = (1.0 - s) * sqrt(max(0.0, 1.0 - t1 * t1)) + s * t2;
+
+    float3 nh = t1 * T1 + t2 * T2 + sqrt(max(0.0, 1.0 - t1 * t1 - t2 * t2)) * vH;
+    float3 hLocal = normalize(float3(alpha * nh.x, alpha * nh.y, max(0.0, nh.z)));
+    return normalize(t * hLocal.x + b * hLocal.y + n * hLocal.z);
+}
+
+float PlanckChannel(float lambdaMeters, float T)
+{
+    const float hc_k = 0.01438777;
+    float l5 = lambdaMeters * lambdaMeters * lambdaMeters * lambdaMeters * lambdaMeters;
+    float exponent = clamp(hc_k / max(lambdaMeters * T, 1e-6), 0.01, 60.0);
+    return 1.0 / (l5 * (exp(exponent) - 1.0));
+}
+
+float3 PlanckBlackbodyRGB(float kelvin)
+{
+    float T = clamp(kelvin, 800.0, 15000.0);
+    float3 spec = float3(
+        PlanckChannel(650e-9, T),
+        PlanckChannel(530e-9, T),
+        PlanckChannel(460e-9, T)
+    );
+    float3 refWhite = float3(
+        PlanckChannel(650e-9, 5800.0),
+        PlanckChannel(530e-9, 5800.0),
+        PlanckChannel(460e-9, 5800.0)
+    );
+    float3 col = spec / max(refWhite, 1e-12);
+    float peak = max(col.r, max(col.g, col.b));
+    return col / max(peak, 1e-5);
+}
+
+float3 FresnelSchlickExact(float cosTheta, float3 F0)
+{
+    float f = saturate(1.0 - cosTheta);
+    float f2 = f * f;
+    return F0 + (1.0 - F0) * (f2 * f2 * f);
+}
+
+float3 FresnelSchlick(float cosTheta, float3 F0, float roughness)
+{
+    float3 maxF = max(float3(1.0 - roughness, 1.0 - roughness, 1.0 - roughness), F0);
+    float f = saturate(1.0 - cosTheta);
+    float f2 = f * f;
+    return F0 + (maxF - F0) * (f2 * f2 * f);
+}
+
+float DistributionGGX(float NdotH, float alpha)
+{
+    float a2 = alpha * alpha;
+    float d = (NdotH * NdotH) * (a2 - 1.0) + 1.0;
+    return a2 / max(PI * d * d, 1e-6);
+}
+
+float GeometrySmith(float NdotV, float NdotL, float roughness)
+{
+    float k = (roughness + 1.0);
+    k = (k * k) / 8.0;
+    float ggxV = NdotV / max(NdotV * (1.0 - k) + k, 1e-5);
+    float ggxL = NdotL / max(NdotL * (1.0 - k) + k, 1e-5);
+    return ggxV * ggxL;
+}
+
+float3 EvalBRDF(float3 N, float3 V, float3 L, float3 albedo, float metallic, float roughness)
+{
+    float NdotL = saturate(dot(N, L));
+    float NdotV = max(dot(N, V), 1e-4);
+    if (NdotL <= 0.0) return float3(0, 0, 0);
+
+    float3 H = normalize(V + L);
+    float NdotH = saturate(dot(N, H));
+    float HdotV = saturate(dot(H, V));
+
+    float3 F0 = lerp(float3(0.04, 0.04, 0.04), albedo, metallic);
+    float3 F = FresnelSchlickExact(HdotV, F0);
+    float alpha = roughness * roughness;
+    float D = DistributionGGX(NdotH, alpha);
+    float G = GeometrySmith(NdotV, NdotL, roughness);
+
+    float3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 1e-4);
+    float3 kD = (1.0 - F) * (1.0 - metallic);
+    float3 diff = kD * albedo / PI;
+
+    return diff + spec;
+}
+
+bool TraceShadowRay(float3 origin, float3 dir, float maxDist)
+{
+    RayDesc ray;
+    ray.Origin    = origin;
+    ray.Direction = dir;
+    ray.TMin      = 0.001;
+    ray.TMax      = maxDist;
+
+    RayPayload shadowPayload;
+    shadowPayload.hit = false;
+    shadowPayload.occluded = true;
+
+    TraceRay(_RTAS,
+        RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER,
+        0xFF, 0, 1, 0, ray, shadowPayload);
+
+    return shadowPayload.occluded;
+}
+
+bool RayHitsSphere(float3 ro, float3 rd, float maxT, float3 center, float radius)
+{
+    float3 oc = ro - center;
+    float b = dot(oc, rd);
+    float c = dot(oc, oc) - radius * radius;
+    if (c > 0.0 && b > 0.0) return false;
+    float disc = b * b - c;
+    if (disc < 0.0) return false;
+    float t = -b - sqrt(disc);
+    return (t > 0.001 && t < maxT);
+}
+
+[shader("miss")]
+void MissMain(inout RayPayload payload)
+{
+    payload.hit = false;
+    payload.occluded = false;
+}
+
+[shader("raygeneration")]
+void RayGenMain()
+{
+    uint2 id = DispatchRaysIndex().xy;
+    if (id.x >= (uint)_RenderRes.x || id.y >= (uint)_RenderRes.y)
+        return;
+
+    int spp = max(_SamplesPerPixel, 1);
+    int maxBounces = max(_MaxBounces, 0);
+
+    float2 uv0 = (float2(id) + 0.5) / _RenderRes;
+    float2 ndc0 = uv0 * 2.0 - 1.0;
+    if (_UvFlipY > 0.5) ndc0.y = -ndc0.y;
+
+    RayDesc primaryRay;
+    primaryRay.Origin    = _CameraWorldPos;
+    primaryRay.Direction = normalize(_CameraForward + _CameraRight * (ndc0.x * _CamParams.x) + _CameraUp * (ndc0.y * _CamParams.y));
+    primaryRay.TMin      = 0.001;
+    primaryRay.TMax      = 5000.0;
+
+    RayPayload primaryPayload;
+    primaryPayload.hit = false;
+    primaryPayload.occluded = false;
+    TraceRay(_RTAS, RAY_FLAG_FORCE_OPAQUE, 0xFF, 0, 1, 0, primaryRay, primaryPayload);
+
+    if (!primaryPayload.hit)
+    {
+        _RawRadianceTex[id] = float4(0, 0, 0, 0);
+        _AlbedoTex[id]      = float4(0, 0, 0, 0);
+        _NormalDepthTex[id] = float4(0, 0, 0, 0);
+        return;
+    }
+
+    float3 primaryAlbedo    = max(primaryPayload.albedo, float3(0.04, 0.04, 0.04));
+    float  primaryRoughness = primaryPayload.roughness;
+    float3 primaryNormal    = primaryPayload.worldNormal;
+    float  primaryHitT      = primaryPayload.hitT;
+
+    bool cacheHardDir = (_HasDirLight == 1 && _DirLightRadius <= 0.0001 && _DebugView != 4);
+    float cachedHardDirVis = 0.0;
+    if (cacheHardDir)
+    {
+        float3 pN = primaryNormal;
+        float3 pV = -primaryRay.Direction;
+        if (dot(pN, pV) < 0.0) pN = normalize(pN - pV * (dot(pN, pV) - 0.01));
+        uint pLayerBit = 1u << clamp(primaryPayload.layer, 0, 30);
+        if ((((uint)_DirLightMask) & pLayerBit) != 0u && dot(_DirLightColor, float3(1.0, 1.0, 1.0)) > 0.005 && dot(pN, _DirLightDir) > 0.001)
+        {
+            float3 pOrigin = primaryPayload.smoothPos + pN * _RayBias;
+            cachedHardDirVis = TraceShadowRay(pOrigin, _DirLightDir, 5000.0) ? 0.0 : 1.0;
+        }
+    }
+
+    float3 radianceSum = float3(0.0, 0.0, 0.0);
+    float  meanLum = 0.0;
+    float  m2Lum = 0.0;
+    int    actualSpp = 0;
+
+    uint pxSeed = (id.x * 1973u + id.y * 9277u + 89173u) | 1u;
+    float2 qmcShift = float2(Rand01(pxSeed), Rand01(pxSeed));
+
+    for (int sIdx = 0; sIdx < spp; sIdx++)
+    {
+        uint qmcIdx = (uint)_FrameIndex * (uint)spp + (uint)sIdx;
+        uint seed = (id.x * 1973u + id.y * 9277u + qmcIdx * 26699u + 1u) | 1u;
+        float2 qmc0 = R2Sample(qmcIdx, qmcShift);
+
+        RayDesc ray = primaryRay;
+        float3 radiance = float3(0.0, 0.0, 0.0);
+        float3 throughput = float3(1.0, 1.0, 1.0);
+
+        for (int bounce = 0; bounce <= maxBounces; bounce++)
+        {
+            RayPayload payload;
+            if (bounce == 0)
+            {
+                payload = primaryPayload;
+            }
+            else
+            {
+                payload.hit = false;
+                payload.occluded = true;
+                TraceRay(_RTAS, RAY_FLAG_FORCE_OPAQUE, 0xFF, 0, 1, 0, ray, payload);
+                if (!payload.hit)
+                    break;
+            }
+
+        float3 N = payload.worldNormal;
+        float3 G = payload.geoNormal;
+        float3 V = -ray.Direction;
+        if (dot(N, V) < 0.0)
+            N = normalize(N - V * (dot(N, V) - 0.01));
+        float3 hitOrigin = payload.smoothPos + N * _RayBias;
+        float effRoughness = (bounce >= 2) ? max(payload.roughness, _CausticsCutoff) : payload.roughness;
+
+        if (bounce == 0 && _DebugView >= 1 && _DebugView <= 3)
+        {
+            float dirVis = 1.0;
+            if (_HasDirLight == 1)
+            {
+                float3 t, b;
+                BuildBasis(_DirLightDir, t, b);
+                float2 d = SampleDisk(Rand01(seed), Rand01(seed)) * _DirLightRadius;
+                float3 L = normalize(_DirLightDir + t * d.x + b * d.y);
+                if (dot(N, L) <= 0.0 || TraceShadowRay(hitOrigin, L, 5000.0))
+                    dirVis = 0.0;
+            }
+
+            float ptVis = 1.0;
+            for (int p = 0; p < 4; p++)
+            {
+                if (p >= _PointLightCount) break;
+                float3 pPos = _PointLights[p].xyz;
+                float pRange = _PointLights[p].w;
+                float3 toL = pPos - payload.worldPos;
+                float dist = length(toL);
+                if (dist < pRange && dot(N, toL) > 0.0)
+                {
+                    float3 baseL = toL / max(dist, 1e-4);
+                    float3 t, b;
+                    BuildBasis(baseL, t, b);
+                    float2 d = SampleDisk(Rand01(seed), Rand01(seed)) * _PointLightRadius;
+                    float3 target = pPos + t * d.x + b * d.y;
+                    float3 vec = target - hitOrigin;
+                    float rDist = length(vec);
+                    if (TraceShadowRay(hitOrigin, vec / max(rDist, 1e-4), max(0.0, rDist - 0.01)))
+                        ptVis = 0.0;
+                }
+                else
+                {
+                    ptVis = 0.0;
+                }
+            }
+
+            float v = (_DebugView == 1) ? (dirVis * ptVis) : (_DebugView == 2 ? dirVis : ptVis);
+            radiance = float3(v, v, v);
+            primaryAlbedo = float3(1.0, 1.0, 1.0);
+            break;
+        }
+
+        radiance += throughput * payload.emission;
+
+        bool includeDirect = !(_DebugView == 4 && bounce == 0);
+        if (includeDirect)
+        {
+            float bounceWeight = (bounce == 0) ? 1.0 : _BounceIntensity;
+            uint layerBit = 1u << clamp(payload.layer, 0, 30);
+
+            if (_HasDirLight == 1 && (((uint)_DirLightMask) & layerBit) != 0u && dot(_DirLightColor, float3(1.0, 1.0, 1.0)) > _LightThreshold)
+            {
+                if (bounce == 0 && cacheHardDir)
+                {
+                    if (cachedHardDirVis > 0.5)
+                    {
+                        float NdotL = dot(N, _DirLightDir);
+                        if (NdotL > 0.001)
+                        {
+                            float3 brdf = EvalBRDF(N, V, _DirLightDir, payload.albedo, payload.metallic, effRoughness);
+                            radiance += throughput * brdf * _DirLightColor * NdotL * bounceWeight;
+                        }
+                    }
+                }
+                else
+                {
+                    float3 t, b;
+                    BuildBasis(_DirLightDir, t, b);
+                    float2 d = SampleDisk(Rand01(seed), Rand01(seed)) * _DirLightRadius;
+                    float3 L = normalize(_DirLightDir + t * d.x + b * d.y);
+                    float NdotL = dot(N, L);
+
+                    if (NdotL > 0.001 && !TraceShadowRay(hitOrigin, L, 5000.0))
+                    {
+                        float3 brdf = EvalBRDF(N, V, L, payload.albedo, payload.metallic, effRoughness);
+                        float3 contrib = throughput * brdf * _DirLightColor * NdotL * bounceWeight;
+                        radiance += contrib;
+                    }
+                }
+            }
+
+            int ptLoopCount = (bounce == 0) ? _PointLightCount : ((_PointLightCount > 0) ? 1 : 0);
+            int ptStartIdx  = (_PointLightCount <= 1) ? 0 : min((int)(Rand01(seed) * _PointLightCount), _PointLightCount - 1);
+            float ptScale   = (bounce == 0) ? 1.0 : (float)_PointLightCount;
+
+            for (int pi = 0; pi < ptLoopCount; pi++)
+            {
+                int p = (bounce == 0) ? pi : ptStartIdx;
+                if (p >= _PointLightCount) break;
+                int pMask = (p == 0) ? _PointLightMasks.x : ((p == 1) ? _PointLightMasks.y : ((p == 2) ? _PointLightMasks.z : _PointLightMasks.w));
+                if ((((uint)pMask) & layerBit) == 0u) continue;
+                float3 pPos = _PointLights[p].xyz;
+                float pRange = _PointLights[p].w;
+                float3 toL = pPos - payload.worldPos;
+                float distSq = dot(toL, toL);
+                if (distSq < pRange * pRange && distSq > 1e-6 && dot(N, toL) > -_PointLightRadius)
+                {
+                    float dist = sqrt(distSq);
+                    float ratio = dist / max(pRange, 0.001);
+                    float win = saturate(1.0 - ratio * ratio);
+                    float atten = (win * win) / max(distSq + _PointLightRadius * _PointLightRadius, 0.01);
+                    float lightLum = dot(_PointLightColors[p].rgb, float3(0.3, 0.6, 0.1)) * atten * ptScale;
+                    if (lightLum > _LightThreshold)
+                    {
+                        float3 baseL = toL / dist;
+                        float3 t, b;
+                        BuildBasis(baseL, t, b);
+                        float2 d = SampleDisk(Rand01(seed), Rand01(seed)) * _PointLightRadius;
+                        float3 target = pPos + t * d.x + b * d.y;
+                        float3 vec = target - hitOrigin;
+                        float rDist = length(vec);
+                        float3 L = vec / max(rDist, 1e-4);
+                        float NdotL = dot(N, L);
+
+                        if (NdotL > 0.001 && !TraceShadowRay(hitOrigin, L, max(0.0, rDist - 0.01)))
+                        {
+                            float3 brdf = EvalBRDF(N, V, L, payload.albedo, payload.metallic, effRoughness);
+                            float3 contrib = throughput * brdf * _PointLightColors[p].rgb * atten * NdotL * bounceWeight * ptScale;
+                            radiance += contrib;
+                        }
+                    }
+                }
+            }
+
+            if (_HasBlackHoleLight == 1)
+            {
+                float rIn  = max(_BHRadii.x, 0.05);
+                float rOut = max(_BHRadii.y, rIn + 0.05);
+                float rHor = max(_BHRadii.z, 0.01);
+                float bhInt = _BHRadii.w;
+
+                float approxDistSq = max(dot(_BHPos - hitOrigin, _BHPos - hitOrigin), 0.25);
+                if (bhInt / approxDistSq > _LightThreshold)
+                {
+                    float3 tBH, bBH;
+                    BuildBasis(_BHNormal, tBH, bBH);
+
+                    bool doDisk = ((qmcIdx + (uint)bounce) & 3u) != 0u;
+                    float u1 = (bounce == 0) ? qmc0.x : Rand01(seed);
+                    float u2 = (bounce == 0) ? qmc0.y : Rand01(seed);
+
+                    float logRatio = log(rOut / rIn);
+                    float r = 0.0;
+                    float3 radialDir = float3(0.0, 0.0, 0.0);
+                    float3 emitPos;
+                    float modeWeight;
+
+                    if (doDisk)
+                    {
+                        r = rIn * exp(logRatio * u1);
+                        float phi = 2.0 * PI * u2;
+                        radialDir = tBH * cos(phi) + bBH * sin(phi);
+                        emitPos = _BHPos + radialDir * r;
+                        modeWeight = 0.70 / 0.75;
+                    }
+                    else
+                    {
+                        float z = u1 * 2.0 - 1.0;
+                        float rXY = sqrt(max(0.0, 1.0 - z * z));
+                        float phi = 2.0 * PI * u2;
+                        float3 sphDir = tBH * (rXY * cos(phi)) + bBH * (rXY * sin(phi)) + _BHNormal * z;
+                        float rHalo = lerp(rHor * 1.15, rOut * 0.75, Rand01(seed));
+                        emitPos = _BHPos + sphDir * rHalo;
+                        modeWeight = 0.30 / 0.25;
+                    }
+
+                    float3 toBH = emitPos - hitOrigin;
+                    if (dot(N, toBH) > 0.0)
+                    {
+                        float distSq = dot(toBH, toBH);
+                        float invDist = rsqrt(max(distSq, 1e-6));
+                        float dist = distSq * invDist;
+                        float3 L = toBH * invDist;
+                        float NdotL = dot(N, L);
+
+                        if (NdotL > 0.001 && !RayHitsSphere(hitOrigin, L, dist - 0.02, _BHPos, rHor * 0.95) && !TraceShadowRay(hitOrigin, L, max(0.0, dist - 0.02)))
+                        {
+                            float3 tempColor;
+                            float radialFalloff;
+                            float doppler = 1.0;
+
+                            if (doDisk)
+                            {
+                                float invAreaNorm = 2.0 * logRatio / max(rOut * rOut - rIn * rIn, 1e-4);
+                                float rRatio = max(r / rIn, 1.0);
+                                float diskTemp = clamp(6400.0 * pow(rRatio, -0.75), 1150.0, 7500.0);
+                                float gDoppler = 1.0 / (1.0 - 0.28 * dot(radialDir, tBH));
+                                tempColor = PlanckBlackbodyRGB(diskTemp * gDoppler);
+                                radialFalloff = pow(rRatio, -1.5) * (r * r * invAreaNorm);
+                                doppler = pow(gDoppler, 3.0);
+                            }
+                            else
+                            {
+                                tempColor = float3(1.0, 0.72, 0.42);
+                                radialFalloff = 0.85;
+                            }
+
+                            float atten = 1.0 / max(distSq, 0.25);
+                            float3 brdf = EvalBRDF(N, V, L, payload.albedo, payload.metallic, effRoughness);
+                            radiance += throughput * brdf * (_BHColor * tempColor) * (bhInt * radialFalloff * doppler * atten * NdotL * bounceWeight * modeWeight);
+                        }
+                    }
+                }
+            }
+
+            if (_HasExplosionLight == 1)
+            {
+                float expR = max(_ExpParams.x, 0.1);
+                float expInt = _ExpParams.y;
+                float approxDistSq = max(dot(_ExpPos - hitOrigin, _ExpPos - hitOrigin), 0.25);
+                if (expInt / approxDistSq > _LightThreshold)
+                {
+                    float u1 = (bounce == 0) ? qmc0.y : Rand01(seed);
+                    float u2 = (bounce == 0) ? qmc0.x : Rand01(seed);
+                    float u3 = Rand01(seed);
+                    float z = u1 * 2.0 - 1.0;
+                    float rXY = sqrt(max(0.0, 1.0 - z * z));
+                    float phi = 2.0 * PI * u2;
+                    float3 sphDir = float3(rXY * cos(phi), z, rXY * sin(phi));
+                    float3 emitPos = _ExpPos + sphDir * (expR * pow(u3, 0.3333));
+
+                    float3 toExp = emitPos - hitOrigin;
+                    if (dot(N, toExp) > 0.0)
+                    {
+                        float distSq = dot(toExp, toExp);
+                        float invDist = rsqrt(max(distSq, 1e-6));
+                        float dist = distSq * invDist;
+                        float3 L = toExp * invDist;
+                        float NdotL = dot(N, L);
+
+                        if (NdotL > 0.001 && !TraceShadowRay(hitOrigin, L, max(0.0, dist - 0.02)))
+                        {
+                            float atten = 1.0 / max(distSq, 0.25);
+                            float3 brdf = EvalBRDF(N, V, L, payload.albedo, payload.metallic, effRoughness);
+                            radiance += throughput * brdf * _ExpColor * (expInt * atten * NdotL * bounceWeight);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (bounce == maxBounces)
+            break;
+
+        float3 F0 = lerp(float3(0.04, 0.04, 0.04), payload.albedo, payload.metallic);
+        float3 F = FresnelSchlick(saturate(dot(N, V)), F0, payload.roughness);
+        float pSpec = clamp(lerp(max(F.r, max(F.g, F.b)), 1.0, payload.metallic), 0.04, 1.0);
+
+        float2 bsdfRand = (bounce == 0) ? qmc0 : float2(Rand01(seed), Rand01(seed));
+        float3 newDir;
+        if (Rand01(seed) < pSpec)
+        {
+            float alpha = effRoughness * effRoughness;
+            float3 H = SampleGGXVNDF(N, V, alpha, bsdfRand.x, bsdfRand.y);
+            newDir = reflect(-V, H);
+            if (dot(newDir, G) <= 0.0)
+                newDir = normalize(newDir - G * (dot(newDir, G) - 0.01));
+
+            float NdotL = max(dot(N, newDir), 1e-4);
+            float G1L = NdotL / max(NdotL * (1.0 - effRoughness * 0.5) + effRoughness * 0.5, 1e-4);
+            float VdotH = max(dot(V, H), 1e-4);
+            float3 Fh = FresnelSchlickExact(VdotH, F0);
+            throughput *= (Fh / max(pSpec, 1e-4)) * G1L;
+        }
+        else
+        {
+            newDir = SampleCosineHemisphere(N, bsdfRand.x, bsdfRand.y);
+            if (dot(newDir, G) <= 0.0)
+                newDir = normalize(newDir - G * (dot(newDir, G) - 0.01));
+            float3 diffAlbedo = (1.0 - F) * payload.albedo * (1.0 - payload.metallic);
+            throughput *= diffAlbedo / max(1.0 - pSpec, 1e-4);
+        }
+
+        if (bounce >= 1)
+        {
+            float maxT = max(throughput.r, max(throughput.g, throughput.b));
+            if (maxT < max(_MinThroughput, 0.01))
+                break;
+            if (bounce >= 2)
+            {
+                float pRR = clamp(maxT, 0.05, 0.85);
+                if (Rand01(seed) > pRR)
+                    break;
+                throughput /= pRR;
+            }
+        }
+
+            ray.Origin    = hitOrigin;
+            ray.Direction = newDir;
+            ray.TMin      = 0.01;
+            ray.TMax      = 5000.0;
+        }
+
+        radianceSum += radiance;
+        actualSpp++;
+
+        if (_NoiseThreshold > 0.0)
+        {
+            float lum = dot(radiance, float3(0.2126, 0.7152, 0.0722));
+            float delta = lum - meanLum;
+            meanLum += delta / (float)actualSpp;
+            m2Lum += delta * (lum - meanLum);
+
+            if (actualSpp >= 2)
+            {
+                float variance = m2Lum / (float)(actualSpp * (actualSpp - 1));
+                float relErr = sqrt(max(variance, 0.0)) / max(meanLum, 0.05);
+                if (relErr < _NoiseThreshold)
+                    break;
+            }
+        }
+    }
+
+    _RawRadianceTex[id] = float4(radianceSum / max(actualSpp, 1), 1.0);
+    _AlbedoTex[id]      = float4(primaryAlbedo, primaryRoughness);
+    _NormalDepthTex[id] = float4(primaryNormal, primaryHitT);
+}
